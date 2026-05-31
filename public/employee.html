@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>שעות עבודה</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; background: #f0f4ff; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.card { background: white; border-radius: 20px; padding: 40px 30px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 4px 30px rgba(0,0,0,0.1); }
+.logo { font-size: 50px; margin-bottom: 10px; }
+.name { font-size: 24px; font-weight: bold; color: #333; margin-bottom: 5px; }
+.date { color: #888; font-size: 14px; margin-bottom: 20px; }
+.status-box { padding: 15px; border-radius: 12px; margin-bottom: 20px; font-size: 16px; font-weight: bold; background: #f0f4ff; color: #4361ee; }
+.time-info { background: #f8faff; border-radius: 10px; padding: 12px; margin-bottom: 16px; font-size: 14px; color: #555; display: none; }
+.btn { width: 100%; padding: 22px; border: none; border-radius: 15px; font-size: 20px; font-weight: bold; cursor: pointer; margin-bottom: 15px; transition: all 0.2s; }
+.btn:active { transform: scale(0.97); }
+.btn-in  { background: linear-gradient(135deg, #22c55e, #16a34a); color: white; }
+.btn-out { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.msg { margin-top: 15px; font-size: 15px; padding: 12px; border-radius: 10px; display: none; }
+.msg.success { background: #dcfce7; color: #166534; display: block; }
+.msg.error   { background: #fee2e2; color: #991b1b; display: block; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">⏱️</div>
+  <div class="name" id="empName">טוען...</div>
+  <div class="date" id="dateTime"></div>
+  <div class="time-info" id="timeInfo"></div>
+  <div class="status-box" id="statusBox">טוען...</div>
+  <button class="btn btn-in"  id="btnIn"  onclick="clockIn()"  disabled>✅ התחלתי יום עבודה</button>
+  <button class="btn btn-out" id="btnOut" onclick="clockOut()" disabled>🔴 סיימתי יום עבודה</button>
+  <div class="msg" id="msg"></div>
+</div>
+
+<script>
+var params = new URLSearchParams(window.location.search);
+var EMPLOYEE = params.get('emp') || 'עובד';
+document.getElementById('empName').textContent = 'שלום, ' + EMPLOYEE;
+
+function updateClock() {
+  var n = new Date();
+  var days = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+  document.getElementById('dateTime').textContent =
+    'יום ' + days[n.getDay()] + ' | ' + n.toLocaleDateString('he-IL') + ' | ' + n.toLocaleTimeString('he-IL');
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+function api(action, extra) {
+  var body = Object.assign({ action: action, employee: EMPLOYEE }, extra || {});
+  return fetch('/api/proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(function(r) { return r.json(); });
+}
+
+function loadStatus() {
+  api('get_status').then(function(r) {
+    var box    = document.getElementById('statusBox');
+    var info   = document.getElementById('timeInfo');
+    var btnIn  = document.getElementById('btnIn');
+    var btnOut = document.getElementById('btnOut');
+    btnIn.disabled = false;
+    btnOut.disabled = false;
+
+    if (r.state === 'clocked_in') {
+      box.style.background = '#dcfce7'; box.style.color = '#166534';
+      box.textContent = '🟢 אתה כרגע בעבודה (כניסה: ' + r.entry_time + ')';
+      btnIn.disabled = true;
+      info.style.display = 'block';
+      info.textContent = 'שעת כניסה: ' + r.entry_time;
+    } else if (r.state === 'clocked_out') {
+      box.style.background = '#fee2e2'; box.style.color = '#991b1b';
+      box.textContent = '🔴 סיימת היום (' + r.hours + ' שעות)';
+      btnIn.disabled = true; btnOut.disabled = true;
+      info.style.display = 'block';
+      info.textContent = 'כניסה: ' + r.entry_time + ' | יציאה: ' + r.exit_time + ' | סה"כ: ' + r.hours + ' שעות';
+    } else {
+      box.style.background = '#f0f4ff'; box.style.color = '#4361ee';
+      box.textContent = '⚪ לא נכנסת עדיין היום';
+    }
+  }).catch(function() {
+    document.getElementById('statusBox').textContent = '⚠️ שגיאת חיבור — נסה שוב';
+    document.getElementById('btnIn').disabled = false;
+    document.getElementById('btnOut').disabled = false;
+  });
+}
+loadStatus();
+
+function clockIn() {
+  document.getElementById('btnIn').disabled = true;
+  showMsg('שולח...', '');
+  api('clock_in').then(function(r) {
+    if (r.status === 'ok')         showMsg('✅ כניסה נרשמה בשעה ' + r.time, 'success');
+    else if (r.status === 'already_in') showMsg('⚠️ כניסה כבר רשומה היום', 'error');
+    else                           showMsg('שגיאה: ' + r.message, 'error');
+    loadStatus();
+  });
+}
+
+function clockOut() {
+  document.getElementById('btnOut').disabled = true;
+  showMsg('שולח...', '');
+  api('clock_out').then(function(r) {
+    if (r.status === 'ok')       showMsg('✅ יציאה נרשמה | ' + r.hours + ' שעות עבודה', 'success');
+    else if (r.status === 'no_entry') showMsg('⚠️ לא נמצאה כניסה פתוחה היום', 'error');
+    else                         showMsg('שגיאה: ' + r.message, 'error');
+    loadStatus();
+  });
+}
+
+function showMsg(text, type) {
+  var m = document.getElementById('msg');
+  m.textContent = text;
+  m.className = 'msg ' + (type || '');
+}
+</script>
+</body>
+</html>

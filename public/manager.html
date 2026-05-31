@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>דשבורד מנהל</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; background: #f8faff; color: #333; padding: 20px; }
+.header { background: linear-gradient(135deg,#4361ee,#3a0ca3); color: white; padding: 25px 30px; border-radius: 16px; margin-bottom: 25px; }
+.header h1 { font-size: 26px; margin-bottom: 5px; }
+.header p { opacity: .85; font-size: 14px; }
+.controls { background: white; padding: 20px; border-radius: 14px; box-shadow: 0 2px 12px rgba(0,0,0,.07); margin-bottom: 20px; display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
+.controls select { padding: 10px 14px; border: 1.5px solid #dde3ff; border-radius: 9px; font-size: 15px; background: white; }
+.controls button { padding: 10px 22px; background: #4361ee; color: white; border: none; border-radius: 9px; font-size: 15px; cursor: pointer; font-weight: bold; }
+.controls button:hover { background: #3a0ca3; }
+.section { background: white; border-radius: 14px; box-shadow: 0 2px 12px rgba(0,0,0,.07); padding: 22px; margin-bottom: 20px; }
+.section h2 { font-size: 18px; margin-bottom: 18px; color: #4361ee; border-bottom: 2px solid #eef0ff; padding-bottom: 10px; }
+.summary-cards { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 22px; }
+.card { flex: 1; min-width: 140px; background: linear-gradient(135deg,#eef0ff,#f8f9ff); border-radius: 12px; padding: 16px; text-align: center; }
+.card .num { font-size: 32px; font-weight: bold; color: #4361ee; }
+.card .label { font-size: 13px; color: #666; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; }
+th { background: #f0f2ff; color: #4361ee; padding: 12px; text-align: right; font-size: 14px; }
+td { padding: 11px 12px; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+tr:hover td { background: #fafbff; }
+.badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+.badge-green { background: #dcfce7; color: #166534; }
+.badge-blue  { background: #dbeafe; color: #1e40af; }
+.emp-form { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+.emp-form input { padding: 10px; border: 1.5px solid #dde3ff; border-radius: 9px; font-size: 14px; flex: 1; min-width: 120px; }
+.emp-form button { padding: 10px 18px; background: #22c55e; color: white; border: none; border-radius: 9px; cursor: pointer; font-weight: bold; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>📊 דשבורד מנהל — שעות עבודה</h1>
+  <p id="headerDate"></p>
+</div>
+
+<div class="controls">
+  <select id="monthSel"></select>
+  <select id="yearSel"></select>
+  <button onclick="loadReport()">🔄 טען דוח</button>
+</div>
+
+<div class="summary-cards">
+  <div class="card"><div class="num" id="totalDays">—</div><div class="label">ימי עבודה</div></div>
+  <div class="card"><div class="num" id="totalHours">—</div><div class="label">שעות סה"כ</div></div>
+  <div class="card"><div class="num" id="totalSalary">—</div><div class="label">שכר לתשלום (₪)</div></div>
+</div>
+
+<div class="section">
+  <h2>סיכום לפי עובד</h2>
+  <div id="reportTable"><p style="color:#aaa">בחר חודש ולחץ "טען דוח"</p></div>
+</div>
+
+<div class="section">
+  <h2>⚙️ ניהול עובדים ושכר</h2>
+  <div class="emp-form">
+    <input id="empName" placeholder="שם עובד" />
+    <input id="empRate" type="number" placeholder="שכר לשעה ₪" />
+    <button onclick="saveEmp()">💾 שמור</button>
+  </div>
+  <div id="empList"></div>
+</div>
+
+<script>
+var months = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+var now = new Date();
+document.getElementById('headerDate').textContent = 'היום: ' + now.toLocaleDateString('he-IL');
+
+var ms = document.getElementById('monthSel');
+months.forEach(function(m, i) {
+  var o = document.createElement('option');
+  o.value = i + 1; o.textContent = m;
+  if (i === now.getMonth()) o.selected = true;
+  ms.appendChild(o);
+});
+var ys = document.getElementById('yearSel');
+for (var y = now.getFullYear(); y >= now.getFullYear() - 2; y--) {
+  var o = document.createElement('option');
+  o.value = y; o.textContent = y;
+  ys.appendChild(o);
+}
+
+function api(action, extra) {
+  var body = Object.assign({ action: action }, extra || {});
+  return fetch('/api/proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(function(r) { return r.json(); });
+}
+
+function loadReport() {
+  var month = parseInt(document.getElementById('monthSel').value);
+  var year  = parseInt(document.getElementById('yearSel').value);
+  document.getElementById('reportTable').innerHTML = '<p>טוען...</p>';
+  api('get_report', { month: month, year: year }).then(function(r) {
+    var data = r.data || [];
+    var totalD = 0, totalH = 0, totalS = 0;
+    var html = '<table><thead><tr><th>עובד</th><th>ימי עבודה</th><th>שעות</th><th>שכר לשעה</th><th>שכר לתשלום</th></tr></thead><tbody>';
+    data.forEach(function(emp) {
+      totalD += emp.days; totalH += emp.total_hours;
+      if (emp.salary) totalS += emp.salary;
+      html += '<tr><td><strong>' + emp.name + '</strong></td>' +
+        '<td><span class="badge badge-blue">' + emp.days + ' ימים</span></td>' +
+        '<td><span class="badge badge-green">' + emp.total_hours + 'h</span></td>' +
+        '<td>' + (emp.rate > 0 ? emp.rate + '₪' : '—') + '</td>' +
+        '<td>' + (emp.salary ? '<strong>' + emp.salary + '₪</strong>' : '—') + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('reportTable').innerHTML = data.length ? html : '<p style="color:#aaa">אין נתונים לחודש זה</p>';
+    document.getElementById('totalDays').textContent   = totalD;
+    document.getElementById('totalHours').textContent  = Math.round(totalH * 10) / 10;
+    document.getElementById('totalSalary').textContent = totalS > 0 ? totalS + '₪' : '—';
+  });
+}
+
+function saveEmp() {
+  var name = document.getElementById('empName').value.trim();
+  var rate = document.getElementById('empRate').value;
+  if (!name) { alert('הכנס שם עובד'); return; }
+  api('save_employee', { name: name, rate: parseFloat(rate) || 0 }).then(function() {
+    document.getElementById('empName').value = '';
+    document.getElementById('empRate').value = '';
+    loadEmps();
+  });
+}
+
+function loadEmps() {
+  api('get_employees').then(function(r) {
+    var emps = r.employees || [];
+    var html = '<table><thead><tr><th>שם</th><th>שכר לשעה</th></tr></thead><tbody>';
+    emps.forEach(function(e) {
+      html += '<tr><td>' + e.name + '</td><td>' + (e.rate > 0 ? e.rate + '₪' : 'לא הוגדר') + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('empList').innerHTML = emps.length ? html : '<p style="color:#aaa">אין עובדים עדיין</p>';
+  });
+}
+
+loadEmps();
+loadReport();
+</script>
+</body>
+</html>
